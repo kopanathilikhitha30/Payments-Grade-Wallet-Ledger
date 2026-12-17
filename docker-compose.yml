@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: wallet-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wallet}
+      POSTGRES_USER: ${POSTGRES_USER:-wallet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wallet}
+    ports: ["${POSTGRES_PORT:-5433}:5432"]
+    volumes: [wallet_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    container_name: wallet-api
+    env_file: .env
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["8080:8080"]
+volumes:
+  wallet_data:

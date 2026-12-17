@@ -1,0 +1,7 @@
+IMPORTANT: This package is not certified submission-ready yet.
+The supplied assignment's acceptance evidence must be executed on a real PostgreSQL instance.
+Some extended workflows (complete idempotency replay wiring on every POST, complete fraud
+release/reject lifecycle, full four-intent statement Q&A, full-volume seed generation, and
+the exact acceptance test suite) require implementation/verification beyond the original
+baseline source. See docs/milestone-matrix.md and docs/assumptions-and-review.md.
+Do not submit this ZIP as if every acceptance criterion has already passed.
