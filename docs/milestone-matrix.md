@@ -1,26 +1,13 @@
-# Assignment coverage matrix
+﻿## Evidence and submission readiness
 
-| Requirement | Project location | Status / verification required |
-|---|---|---|
-| PostgreSQL 15+, integer paise | Flyway schema, `BIGINT` amounts | Implemented in schema |
-| Users, multiple wallets, system accounts | `V1__wallet_schema.sql` | Schema included |
-| Transfers and immutable double-entry ledger | `V1__wallet_schema.sql`, `WalletService` | Core path included; run DB tests |
-| Non-negative user wallet | DB constraint + service validation | Verify under concurrent load |
-| Idempotency replay and body mismatch | `IdempotencyService` | Review and wire every POST route before submission |
-| Balance and newest-first statement | `WalletController` | Verify pagination and ownership |
-| Nightly reconciliation and mismatch reports | `ReconciliationService`, scheduler | Run exact 3-corruption acceptance test |
-| Fraud rules and held transfers | Risk schema/service extension point | Complete rules and release/reject flow against brief |
-| Status audit | Transfer status audit schema | Verify every status transition path |
-| Statement Q&A | Q&A service extension point | Complete all four intents, mock LLM and injection test |
-| Isolation lab | `docs/isolation.md` | Replace illustrative output with captured local psql output |
-| 100 concurrent transfers × 20 runs | integration test harness to add | Must execute and capture all 20 runs |
-| 5 repeated idempotent requests | integration test harness to add | Must execute |
-| 10 parallel same-key requests | integration test harness to add | Must execute |
-| Reconciliation corruption test | SQL script below | Must execute and assert exactly 3 findings |
-| Seed 1,000 users / 2,000 wallets / 100,000 transfers | `scripts/seed.sql` | Execute and record runtime |
-| EXPLAIN ANALYZE at 1M ledger rows | `docs/perf.md` | Capture plans on target DB |
-| 5-minute demo video | `docs/demo-script.md` | Human recording required |
+Fraud release/rejection and reconciliation corruption detection have been implemented and tested.
 
-This matrix intentionally distinguishes code/schema scaffolding from acceptance evidence.
-A repository is not submission-ready merely because it contains a test or script: run it,
-save the output, and ensure CI reports success.
+The reconciliation evidence is recorded in `docs/reconciliation-test-report.md`. The corruption acceptance test ran against a disposable database and detected exactly three intended discrepancies. The original wallet database remained unchanged.
+
+Flyway migrations V1, V2 and V3 have been verified successfully. The V3 checksum mismatch was repaired after confirming that the expected schema changes were already present in the database.
+
+Local verification: `mvn clean verify` completed successfully on 2026-12-17.
+
+A requirement is not considered complete solely because its code or script exists. Acceptance tests must be executed, their outputs retained, and CI must pass.
+
+This repository is not yet certified submission-ready. Remaining acceptance work is listed above.

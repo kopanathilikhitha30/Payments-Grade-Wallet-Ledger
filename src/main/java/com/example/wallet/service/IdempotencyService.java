@@ -73,7 +73,8 @@ public class IdempotencyService {
 
    var existing = jdbc.queryForList("""
                     SELECT request_hash, response_status,
-                           response_body::text AS response_body
+                           COALESCE(response_body_text, response_body::text)
+                           AS response_body
                     FROM idempotency_keys
                     WHERE owner_id = ?
                       AND idempotency_key = ?
@@ -124,10 +125,11 @@ public class IdempotencyService {
    jdbc.update("""
                     UPDATE idempotency_keys
                     SET response_status = 201,
-                        response_body = ?::jsonb
+                        response_body = ?::jsonb,
+                        response_body_text = ?
                     WHERE owner_id = ?
                       AND idempotency_key = ?
-                    """, json, ownerId, uuid);
+                    """, json, json, ownerId, uuid);
 
   } catch (Exception e) {
    throw new IllegalStateException(

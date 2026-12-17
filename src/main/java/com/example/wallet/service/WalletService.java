@@ -10,12 +10,37 @@ public class WalletService {
  private final JdbcTemplate jdbc;
  public WalletService(JdbcTemplate jdbc){this.jdbc=jdbc;}
 
+// @Transactional
+// public Map<String,Object> createUser(String name,String email,String phone){
+//  Long id=jdbc.queryForObject("insert into users(name,email,phone) values(?,?,?) returning id",Long.class,name,email,phone);
+//  jdbc.update("insert into accounts(kind,name) values ('cash_in','cash_in'),('cash_out','cash_out'),('fee_revenue','fee_revenue') on conflict do nothing");
+//  return Map.of("user_id",id,"name",name);
+// }
+
  @Transactional
- public Map<String,Object> createUser(String name,String email,String phone){
-  Long id=jdbc.queryForObject("insert into users(name,email,phone) values(?,?,?) returning id",Long.class,name,email,phone);
-  jdbc.update("insert into accounts(kind,name) values ('cash_in','cash_in'),('cash_out','cash_out'),('fee_revenue','fee_revenue') on conflict do nothing");
-  return Map.of("user_id",id,"name",name);
+ public Map<String, Object> createUser(String name, String email, String phone) {
+
+  Long id = jdbc.queryForObject(
+          "INSERT INTO users(name, email, phone) VALUES (?, ?, ?) RETURNING id",
+          Long.class,
+          name, email, phone
+  );
+
+  jdbc.update("""
+        INSERT INTO accounts(user_id, kind, name)
+        VALUES
+            (NULL, 'cash_in', 'cash_in'),
+            (NULL, 'cash_out', 'cash_out'),
+            (NULL, 'fee_revenue', 'fee_revenue')
+        ON CONFLICT (kind) WHERE user_id IS NULL DO NOTHING
+        """);
+
+  return Map.of(
+          "user_id", id,
+          "name", name
+  );
  }
+
  @Transactional
  public Map<String,Object> createWallet(long uid,String name){
   Long id=jdbc.queryForObject("insert into accounts(user_id,kind,name) values(?,'user_wallet',?) returning id",Long.class,uid,name);
@@ -63,6 +88,124 @@ public class WalletService {
   for(String flag:flags) jdbc.update("insert into risk_flags(transfer_id,rule_name,label,explanation) values(?,?,'review',?) on conflict do nothing",tid,flag,"Flagged by "+flag);
   if(!hold) post(tid,src,dst,amount);
   return Map.of("transfer_id",tid,"status",status,"amount",amount,"currency","INR","flags",flags);
+ }
+
+ private void setAuditContext(String actor, String reason) {
+  jdbc.queryForObject(
+          "SELECT set_config('app.actor', ?, true)",
+          String.class,
+          actor
+  );
+
+  jdbc.queryForObject(
+          "SELECT set_config('app.reason', ?, true)",
+          String.class,
+          reason
+  );
+ }
+
+ @Transactional
+ public Map<String, Object> releaseTransfer(long transferId) {
+
+  var rows = jdbc.queryForList("""
+            SELECT id, status, amount, source_account_id, dest_account_id
+            FROM transfers
+            WHERE id = ?
+            FOR UPDATE
+            """, transferId);
+
+  if (rows.isEmpty()) {
+   throw ApiException.notFound(
+           "TRANSFER_NOT_FOUND",
+           "Transfer not found"
+   );
+  }
+
+  var transfer = rows.get(0);
+
+  if (!"held".equals(transfer.get("status"))) {
+   throw new ApiException(
+           "INVALID_TRANSFER_STATUS",
+           "Only held transfers can be released",
+           HttpStatus.CONFLICT
+   );
+  }
+
+  long amount = ((Number) transfer.get("amount")).longValue();
+  long sourceId = ((Number) transfer.get("source_account_id")).longValue();
+  long destinationId = ((Number) transfer.get("dest_account_id")).longValue();
+
+  var accounts = lockAccounts(sourceId, destinationId);
+  var source = accounts.get(sourceId);
+
+  if ("user_wallet".equals(source.get("kind"))
+          && ((Number) source.get("balance")).longValue() < amount) {
+   throw new ApiException(
+           "HELD_TRANSFER_NO_LONGER_FUNDED",
+           "Source wallet no longer has sufficient funds",
+           HttpStatus.CONFLICT
+   );
+  }
+
+  setAuditContext("admin", "Held transfer approved");
+
+  post(transferId, sourceId, destinationId, amount);
+
+  jdbc.update("""
+            UPDATE transfers
+            SET status = 'completed',
+                completed_at = now()
+            WHERE id = ?
+            """, transferId);
+
+  return Map.of(
+          "transfer_id", transferId,
+          "status", "completed",
+          "amount", amount,
+          "message", "Held transfer released successfully"
+  );
+ }
+
+ @Transactional
+ public Map<String, Object> rejectTransfer(long transferId) {
+
+  var rows = jdbc.queryForList("""
+            SELECT id, status, amount
+            FROM transfers
+            WHERE id = ?
+            FOR UPDATE
+            """, transferId);
+
+  if (rows.isEmpty()) {
+   throw ApiException.notFound(
+           "TRANSFER_NOT_FOUND",
+           "Transfer not found"
+   );
+  }
+
+  var transfer = rows.get(0);
+
+  if (!"held".equals(transfer.get("status"))) {
+   throw new ApiException(
+           "INVALID_TRANSFER_STATUS",
+           "Only held transfers can be rejected",
+           HttpStatus.CONFLICT
+   );
+  }
+
+  setAuditContext("admin", "Held transfer rejected");
+
+  jdbc.update("""
+            UPDATE transfers
+            SET status = 'rejected'
+            WHERE id = ?
+            """, transferId);
+
+  return Map.of(
+          "transfer_id", transferId,
+          "status", "rejected",
+          "message", "Held transfer rejected successfully"
+  );
  }
  private void post(long tid,long src,long dst,long amount){
   jdbc.update("insert into ledger_entries(transfer_id,account_id,direction,amount) values(?,?,'debit',?),(?,?,'credit',?)",tid,src,amount,tid,dst,amount);
